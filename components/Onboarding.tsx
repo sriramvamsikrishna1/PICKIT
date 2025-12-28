@@ -15,7 +15,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
   });
   const [shop, setShop] = useState<Partial<ShopConfig>>({
     name: '', address: '', printers: 1, ppm: 10,
-    rates: { bw_single: 2, bw_double: 3, color_single: 10, color_double: 15 }
+    rates: { bw_single: 2, bw_double: 3, color_single: 10, color_double: 15 },
+    upiId: '', upiPhone: ''
   });
   
   // Validation States
@@ -23,6 +24,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [locationStatus, setLocationStatus] = useState<'idle' | 'fetching' | 'success' | 'error'>('idle');
+  const [isLocationAutofilled, setIsLocationAutofilled] = useState(false);
 
   // Strict Validation Rules
   const validateEmail = (email: string) => {
@@ -67,21 +69,37 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
       async (position) => {
         const { latitude, longitude } = position.coords;
         setIsVerifying(true);
-        const res = await verifyShopLocation(`${latitude}, ${longitude}`, latitude, longitude);
-        setIsVerifying(false);
-        setShop(prev => ({ 
-          ...prev, 
-          address: res.placeName || res.feedback || `Verified Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`, 
-          lat: latitude,
-          lng: longitude
-        }));
-        setLocationStatus('success');
+        try {
+          const res = await verifyShopLocation(`${latitude}, ${longitude}`, latitude, longitude);
+          setIsVerifying(false);
+          const detectedAddress = res.placeName || res.feedback || `Verified Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+          
+          setShop(prev => ({ 
+            ...prev, 
+            address: detectedAddress, 
+            lat: latitude,
+            lng: longitude,
+            mapsUri: res.mapsUri || undefined
+          }));
+          
+          setIsLocationAutofilled(true);
+          setLocationStatus('success');
+        } catch (err) {
+          console.error(err);
+          setIsVerifying(false);
+          setLocationStatus('error');
+          alert("Could not verify shop location via AI. Please try again.");
+        }
       },
       (error) => {
         setLocationStatus('error');
-        alert("Location access is required for Shop Owners to verify their business address.");
+        let errorMsg = "Location access is required for Shop Owners to verify their business address.";
+        if (error.code === error.PERMISSION_DENIED) {
+          errorMsg = "Location permission was denied. You must enable GPS to register as a Shop Owner.";
+        }
+        alert(errorMsg);
       },
-      { enableHighAccuracy: true }
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
@@ -92,15 +110,17 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
       onComplete({ ...profile, phone: `+91${profile.phone.replace(/\D/g, '')}`, role });
     }
     else if (step === 4) setStep(5);
-    else if (step === 5) {
+    else if (step === 5) setStep(6);
+    else if (step === 6) {
       const uniqueId = `PICKIT-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
       onComplete({ ...profile, phone: `+91${profile.phone.replace(/\D/g, '')}`, role }, { ...shop as ShopConfig, id: uniqueId, isOnline: true });
     }
   };
 
-  // High-contrast styles for visibility while typing
-  const inputClass = "w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:ring-4 focus:ring-primary/20 focus:border-primary focus:outline-none transition-all";
+  const inputClass = "w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:ring-4 focus:ring-primary/20 focus:border-primary focus:outline-none transition-all disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed";
   const labelClass = "text-[10px] font-black uppercase text-slate-500 ml-1 mb-1 block";
+
+  const isUpiValid = (shop.upiId && shop.upiId.includes('@')) || (shop.upiPhone && shop.upiPhone.length === 10);
 
   return (
     <div className="flex-1 bg-slate-50 dark:bg-slate-900 flex flex-col items-center justify-center p-8 min-h-screen">
@@ -150,7 +170,6 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                   />
                 </div>
                 {phoneError && <p className="text-[11px] font-bold text-red-600 mt-1">{phoneError}</p>}
-                <p className="text-[10px] font-bold text-slate-400 mt-2 px-1">We use this number for real-time alerts.</p>
               </div>
             </div>
           </div>
@@ -163,7 +182,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
               <label className="flex items-start gap-4 cursor-pointer text-left">
                 <input type="checkbox" checked={profile.agreedToAlerts} onChange={e => setProfile({...profile, agreedToAlerts: e.target.checked})} className="mt-1 size-5 rounded border-slate-300 text-primary focus:ring-primary" />
                 <span className="text-sm text-slate-700 dark:text-slate-300 font-bold leading-relaxed">
-                  I agree to receive transactional SMS alerts for my print job status. Standard messaging rates may apply.
+                  I agree to receive transactional SMS alerts for my print job status.
                 </span>
               </label>
             </div>
@@ -178,20 +197,15 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                 <label className={labelClass}>Shop Name</label>
                 <input placeholder="e.g. Campus QuickPrint" className={inputClass} value={shop.name} onChange={e => setShop({...shop, name: e.target.value})} />
               </div>
-              <div className="bg-primary/5 p-6 rounded-3xl border border-primary/20 space-y-4">
-                <h3 className="text-sm font-black text-primary uppercase">Location Verification</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">GPS coordinates are required to show your shop to students on the map.</p>
-                <button onClick={handleGetCurrentLocation} disabled={locationStatus === 'fetching'} className="w-full h-12 bg-primary text-white rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-all disabled:opacity-50">
-                  <span className="material-symbols-outlined text-sm">my_location</span>
-                  {locationStatus === 'fetching' ? 'Fetching GPS...' : 'Verify Location'}
-                </button>
+              <div>
+                <label className={labelClass}>Shop Address</label>
+                <input placeholder="Street, Area, Building..." className={inputClass} value={shop.address} readOnly={isLocationAutofilled} onChange={e => setShop({...shop, address: e.target.value})} />
+                {isLocationAutofilled && <p className="text-[9px] font-black text-emerald-600 mt-1 uppercase tracking-wider flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">verified</span> GPS Verified</p>}
               </div>
-              {shop.address && (
-                <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800">
-                  <p className="text-[10px] font-black uppercase text-slate-400 mb-1">Detected Address</p>
-                  <p className="text-xs font-bold text-slate-700 dark:text-slate-300">{shop.address}</p>
-                </div>
-              )}
+              <button onClick={handleGetCurrentLocation} disabled={locationStatus === 'fetching' || isVerifying} className="w-full h-12 bg-primary text-white rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50">
+                <span className="material-symbols-outlined text-sm">my_location</span>
+                {locationStatus === 'fetching' || isVerifying ? "Verifying..." : "Use Current Location"}
+              </button>
             </div>
           </div>
         )}
@@ -200,20 +214,53 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
           <div className="space-y-6 animate-in slide-in-from-right duration-300">
             <h2 className="text-2xl font-black text-slate-900 dark:text-white">Pricing Model</h2>
             <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800">
+              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-700">
                 <label className={labelClass}>B/W Rate (₹)</label>
-                <input type="number" step="0.5" value={shop.rates?.bw_single} onChange={e => setShop({...shop, rates: {...shop.rates!, bw_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-slate-900 dark:text-white text-xl p-0 focus:ring-0" />
+                <input type="number" value={shop.rates?.bw_single} onChange={e => setShop({...shop, rates: {...shop.rates!, bw_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-slate-900 dark:text-white text-xl p-0 focus:ring-0" />
               </div>
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800">
+              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-700">
                 <label className={labelClass}>Color Rate (₹)</label>
-                <input type="number" step="1" value={shop.rates?.color_single} onChange={e => setShop({...shop, rates: {...shop.rates!, color_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-slate-900 dark:text-white text-xl p-0 focus:ring-0" />
+                <input type="number" value={shop.rates?.color_single} onChange={e => setShop({...shop, rates: {...shop.rates!, color_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-slate-900 dark:text-white text-xl p-0 focus:ring-0" />
               </div>
             </div>
           </div>
         )}
 
-        <button onClick={handleNext} disabled={isVerifying || (step === 2 && !isProfileValid) || (step === 3 && !profile.agreedToAlerts) || (step === 4 && (!shop.address || !shop.name))} className="w-full h-14 bg-primary text-white rounded-2xl font-black shadow-xl shadow-primary/20 flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale">
-          {isVerifying ? <span className="material-symbols-outlined animate-spin">sync</span> : step === 3 || step === 5 ? "Finish Setup" : "Continue"}
+        {step === 6 && (
+          <div className="space-y-6 animate-in slide-in-from-right duration-300">
+            <h2 className="text-2xl font-black text-slate-900 dark:text-white">Payment Setup</h2>
+            <p className="text-xs text-slate-500 font-medium leading-relaxed">Required to receive payments directly from students via UPI apps like GPay or PhonePe.</p>
+            <div className="space-y-4">
+              <div>
+                <label className={labelClass}>UPI ID (Recommended)</label>
+                <input placeholder="e.g. shopname@okicici" value={shop.upiId} onChange={e => setShop({...shop, upiId: e.target.value})} className={inputClass} />
+              </div>
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                  <div className="w-full border-t border-slate-200"></div>
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-white dark:bg-slate-800 px-2 text-slate-400 font-black">OR</span>
+                </div>
+              </div>
+              <div>
+                <label className={labelClass}>UPI Linked Mobile</label>
+                <div className="flex">
+                  <span className="h-14 flex items-center px-4 bg-slate-100 dark:bg-slate-700 rounded-l-2xl border-2 border-r-0 border-slate-200 dark:border-slate-600 font-black text-slate-500">+91</span>
+                  <input maxLength={10} placeholder="10-digit number" value={shop.upiPhone} onChange={e => setShop({...shop, upiPhone: e.target.value.replace(/\D/g, '')})} className={`${inputClass} rounded-l-none`} />
+                </div>
+              </div>
+            </div>
+            {!isUpiValid && <p className="text-[10px] font-black text-red-500 uppercase">One payment method is mandatory</p>}
+          </div>
+        )}
+
+        <button 
+          onClick={handleNext} 
+          disabled={isVerifying || (step === 2 && !isProfileValid) || (step === 3 && !profile.agreedToAlerts) || (step === 4 && (!shop.address || !shop.name || locationStatus !== 'success')) || (step === 6 && !isUpiValid)} 
+          className="w-full h-14 bg-primary text-white rounded-2xl font-black shadow-xl shadow-primary/20 flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale"
+        >
+          {step === 6 ? "Finish Setup" : "Continue"}
         </button>
       </div>
     </div>

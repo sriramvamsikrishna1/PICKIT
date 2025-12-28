@@ -37,6 +37,8 @@ export interface ShopConfig {
     color_double: number;
   };
   isOnline: boolean;
+  upiId?: string;
+  upiPhone?: string;
 }
 
 export interface PrintJob {

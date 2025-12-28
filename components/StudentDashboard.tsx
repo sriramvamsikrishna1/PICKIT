@@ -14,10 +14,34 @@ interface StudentDashboardProps {
 }
 
 const UPI_APPS = [
-  { name: 'Google Pay', id: 'gpay', color: '#4285F4', icon: 'https://cdn-icons-png.flaticon.com/512/6124/6124995.png' },
-  { name: 'PhonePe', id: 'phonepe', color: '#6739B7', icon: 'https://uxwing.com/wp-content/themes/uxwing/download/brands-and-social-media/phonepe-logo-icon.png' },
-  { name: 'Paytm', id: 'paytm', color: '#00BAF2', icon: 'https://uxwing.com/wp-content/themes/uxwing/download/brands-and-social-media/paytm-icon.png' },
-  { name: 'BHIM UPI', id: 'bhim', color: '#FF9933', icon: 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/UPI-Logo-vector.svg/1200px-UPI-Logo-vector.svg.png' },
+  { 
+    name: 'Google Pay', 
+    id: 'gpay', 
+    color: '#E8F0FE', 
+    accent: '#4285F4',
+    logo: 'https://upload.wikimedia.org/wikipedia/commons/b/b5/Google_Pay_%28GPay%29_Logo.svg' 
+  },
+  { 
+    name: 'PhonePe', 
+    id: 'phonepe', 
+    color: '#F3E5F5', 
+    accent: '#6739B7',
+    logo: 'https://upload.wikimedia.org/wikipedia/commons/7/71/PhonePe_Logo.svg' 
+  },
+  { 
+    name: 'Paytm', 
+    id: 'paytm', 
+    color: '#E1F5FE', 
+    accent: '#00BAF2',
+    logo: 'https://upload.wikimedia.org/wikipedia/commons/2/24/Paytm_Logo_%28standalone%29.svg' 
+  },
+  { 
+    name: 'BHIM UPI', 
+    id: 'bhim', 
+    color: '#FFF3E0', 
+    accent: '#FF9933',
+    logo: 'https://upload.wikimedia.org/wikipedia/commons/e/e1/UPI-Logo-vector.svg' 
+  },
 ];
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, onUpload, onPay, onConnectShop }) => {
@@ -29,13 +53,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
   const [pendingJob, setPendingJob] = useState<PrintJob | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   
-  // Print Configuration State
   const [copies, setCopies] = useState(1);
   const [printSide, setPrintSide] = useState<'single' | 'double'>('single');
   const [printType, setPrintType] = useState<'BW' | 'Color'>('BW');
   const [pagesCount, setPagesCount] = useState(0);
 
-  // Scanning State
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<'permission' | 'error' | 'insecure' | null>(null);
   const [showManualEntry, setShowManualEntry] = useState(false);
@@ -76,20 +98,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
   }, [isScanning, scanError, showManualEntry]);
 
   const connectToShopById = (id: string) => {
-    // Fix: corrected mock shop rates keys to match ShopConfig interface requirements
-    const mockedShop: ShopConfig = {
-      id: id,
-      name: "Campus Print Hub",
-      address: "Main Library, Level 1",
-      isOnline: true,
-      printers: 2,
-      ppm: 15,
-      maxCapacity: 500,
-      openingTime: "08:00 AM",
-      closingTime: "10:00 PM",
-      rates: { bw_single: 2, bw_double: 3, color_single: 5, color_double: 8 }
-    };
-    onConnectShop(mockedShop);
+    const savedShops = JSON.parse(localStorage.getItem('pickit_all_shops') || '[]');
+    let targetShop = savedShops.find((s: any) => s.id === id);
+    
+    if (!targetShop) {
+      targetShop = {
+        id: id,
+        name: "Campus Print Hub",
+        address: "Main Library, Level 1",
+        isOnline: true,
+        printers: 2,
+        ppm: 15,
+        maxCapacity: 500,
+        openingTime: "08:00 AM",
+        closingTime: "10:00 PM",
+        rates: { bw_single: 2, bw_double: 3, color_single: 5, color_double: 8 },
+        upiId: 'campusprint@upi'
+      };
+    }
+    onConnectShop(targetShop);
     setIsScanning(false);
     setScanError(null);
   };
@@ -123,7 +150,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
     if (file) {
       setSelectedFile(file);
       setIsUploading(true);
-      // Mock page count detection
       setPagesCount(Math.ceil(Math.random() * 10) + 1);
       const reader = new FileReader();
       reader.onloadend = async () => {
@@ -143,11 +169,26 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
     return pagesCount * copies * rate;
   };
 
+  const handlePaymentClick = (appId: string) => {
+    if (!pendingJob || !shop) return;
+    
+    const ownerUpi = shop.upiId || (shop.upiPhone ? `${shop.upiPhone}@upi` : null);
+    
+    if (!ownerUpi) {
+      alert("This shop has not configured their UPI details. Payment cannot be processed.");
+      return;
+    }
+
+    const upiLink = `upi://pay?pa=${ownerUpi}&pn=${encodeURIComponent(shop.name)}&am=${pendingJob.cost}&cu=INR&tn=${encodeURIComponent('Print job: ' + pendingJob.fileName)}`;
+    
+    console.log(`Redirecting to ${appId} with link: ${upiLink}`);
+    onPay(pendingJob.id);
+    setShowPayment(false);
+  };
+
   const submitJob = () => {
     if (!selectedFile || !shop || !userProfile) return;
     const cost = calculateCost();
-    // Fix: Removed 'doubleSided' as it is not present in the PrintJob interface.
-    // The property 'printSide' already handles the single/double status.
     const newJob: PrintJob = {
       id: Math.random().toString(36).substr(2, 9),
       fileName: selectedFile.name,
@@ -199,9 +240,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-            <div className="flex-1 flex flex-col justify-center">
+            <div className="flex-1 flex flex-col justify-center items-center">
               {scanError || showManualEntry ? (
-                <div className="space-y-6 text-center animate-in zoom-in duration-300">
+                <div className="space-y-6 text-center animate-in zoom-in duration-300 w-full">
                   <div className="size-20 bg-white/10 rounded-full flex items-center justify-center text-white/50 mx-auto">
                     <span className="material-symbols-outlined text-4xl">keyboard</span>
                   </div>
@@ -209,13 +250,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
                     <h3 className="text-white text-lg font-bold">Enter Shop ID</h3>
                     <p className="text-slate-400 text-sm px-8">Type the ID found on the shop counter.</p>
                   </div>
-                  <form onSubmit={handleManualSubmit} className="space-y-4">
+                  <form onSubmit={handleManualSubmit} className="space-y-4 px-4 w-full">
                     <input autoFocus type="text" placeholder="e.g. PICKIT-A1B2" value={manualShopId} onChange={e => setManualShopId(e.target.value)} className="w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary" />
                     <button type="submit" disabled={!manualShopId.trim()} className="w-full h-14 bg-primary text-white rounded-2xl font-bold active:scale-95 transition-all disabled:opacity-50">Connect Manually</button>
                   </form>
                 </div>
               ) : (
-                <div id="qr-reader" className="bg-black rounded-3xl overflow-hidden border-2 border-primary/30 aspect-square"></div>
+                <div id="qr-reader" className="bg-black rounded-3xl overflow-hidden border-2 border-primary/30 aspect-square w-full"></div>
               )}
             </div>
           </div>
@@ -227,8 +268,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
               <span className="material-symbols-outlined text-5xl">store_off</span>
             </div>
             <div className="space-y-2 px-6">
-              <h2 className="text-2xl font-black text-slate-900 dark:text-white">You’re not connected to any shop yet.</h2>
-              <p className="text-slate-500 dark:text-slate-400 font-medium">Scan a shop QR or enter a Shop ID to continue.</p>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">Not connected.</h2>
+              <p className="text-slate-500 dark:text-slate-400 font-medium">Scan a shop QR to continue.</p>
             </div>
             <div className="w-full space-y-3 px-8">
               <button onClick={startScanner} className="w-full h-14 bg-primary text-white rounded-2xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary/20 active:scale-95 transition-all">
@@ -242,25 +283,54 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
         )}
 
         {shop && !activeJob && uploadStep === 'none' && !isScanning && (
-          <div className="space-y-6 animate-in slide-in-from-bottom duration-500">
-            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-700">
-              <div className="flex items-center gap-4">
-                <div className="size-12 bg-primary/10 text-primary rounded-2xl flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined font-bold">location_on</span>
+          <div className="space-y-8 animate-in slide-in-from-bottom duration-500">
+            {/* Connected Shop Display - More prominent and clear */}
+            <div className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] shadow-xl border border-slate-100 dark:border-slate-700 relative overflow-hidden group">
+              <div className="absolute top-0 right-0 p-4">
+                <div className="bg-emerald-500/10 text-emerald-500 p-1.5 rounded-full">
+                  <span className="material-symbols-outlined text-sm font-black">verified</span>
                 </div>
-                <div className="flex-1 overflow-hidden">
-                  <h3 className="font-bold text-slate-900 dark:text-white truncate">{shop.name}</h3>
-                  <p className="text-xs text-slate-500 truncate">{shop.address}</p>
+              </div>
+              
+              <div className="flex flex-col items-center text-center space-y-4">
+                <div className="size-16 bg-primary/10 text-primary rounded-[1.5rem] flex items-center justify-center shadow-inner">
+                  <span className="material-symbols-outlined text-3xl font-black">storefront</span>
+                </div>
+                
+                <div className="space-y-1">
+                  <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
+                    {shop.name}
+                  </h3>
+                  <div className="flex items-center justify-center gap-1.5 text-slate-500 dark:text-slate-400">
+                    <span className="material-symbols-outlined text-sm font-bold text-primary">location_on</span>
+                    <p className="text-xs font-semibold">{shop.address}</p>
+                  </div>
+                </div>
+
+                <div className="pt-2 w-full flex justify-center">
+                   <button 
+                    onClick={() => onConnectShop(null)}
+                    className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-primary transition-colors flex items-center gap-1"
+                   >
+                     <span className="material-symbols-outlined text-xs">sync</span>
+                     Wrong Shop? Change
+                   </button>
                 </div>
               </div>
             </div>
-            <div className="flex flex-col items-center justify-center py-10 text-center space-y-4">
-              <div className="size-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
-                <span className="material-symbols-outlined text-3xl">upload_file</span>
+
+            <div className="flex flex-col items-center justify-center py-6 text-center space-y-5">
+              <div className="size-20 bg-primary rounded-[2rem] flex items-center justify-center text-white shadow-lg shadow-primary/30 animate-pulse">
+                <span className="material-symbols-outlined text-4xl">upload_file</span>
               </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Upload document</h2>
-              <label className="w-full max-w-xs h-14 bg-primary text-white rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-primary/20 active:scale-95 transition-all">
-                <span className="material-symbols-outlined">add</span> Select File
+              <div className="space-y-2">
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">Ready to print?</h2>
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Upload your PDF or images to get started.</p>
+              </div>
+              
+              <label className="w-full max-w-xs h-16 bg-primary text-white rounded-2xl font-black flex items-center justify-center gap-3 cursor-pointer shadow-xl shadow-primary/20 active:scale-95 transition-all hover:bg-primary/90">
+                <span className="material-symbols-outlined font-black">add</span> 
+                Select Document
                 <input type="file" className="hidden" onChange={handleFileSelect} accept="image/*,application/pdf" />
               </label>
             </div>
@@ -280,7 +350,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
                  </div>
                </div>
 
-               {/* Print Controls */}
                <div className="space-y-6 mb-8">
                  <div>
                    <label className="text-[10px] font-black uppercase text-slate-500 mb-2 block">Number of Copies</label>
@@ -306,11 +375,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
                       <button onClick={() => setPrintSide('double')} className={`h-12 rounded-xl font-bold border-2 transition-all ${printSide === 'double' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 text-slate-400'}`}>Double Side</button>
                     </div>
                  </div>
-               </div>
-
-               <div className="p-4 bg-primary/5 rounded-2xl border border-primary/10 flex gap-3 mb-6">
-                 <span className="material-symbols-outlined text-primary text-xl">auto_awesome</span>
-                 <p className="text-xs text-slate-600 dark:text-slate-300 italic">"{aiAnalysis}"</p>
                </div>
 
                <div className="flex items-center justify-between p-4 bg-slate-900 text-white rounded-2xl mb-6">
@@ -351,26 +415,50 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, 
       {showPayment && pendingJob && (
         <div className="fixed inset-0 z-[200] flex items-end justify-center p-4">
           <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => setShowPayment(false)}></div>
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-t-[2.5rem] p-8 pb-12 shadow-2xl animate-in slide-in-from-bottom duration-300">
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-t-[2.5rem] p-8 pb-12 shadow-2xl animate-in slide-in-from-bottom duration-300 max-h-[90vh] overflow-y-auto custom-scrollbar">
             <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-8"></div>
-            <h3 className="text-2xl font-black text-slate-900 dark:text-white mb-2">Choose a UPI app</h3>
-            <p className="text-slate-500 dark:text-slate-400 text-sm mb-8">You’ll be redirected to complete payment</p>
+            
+            <div className="flex items-center justify-between mb-8">
+              <div>
+                <h3 className="text-2xl font-black text-slate-900 dark:text-white mb-1">Choose App</h3>
+                <p className="text-slate-500 dark:text-slate-400 text-xs font-medium">Verify your payment to start printing</p>
+              </div>
+              <div className="text-right">
+                <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Total Payable</p>
+                <p className="text-2xl font-black text-primary">₹{pendingJob.cost.toFixed(2)}</p>
+              </div>
+            </div>
+            
             <div className="grid grid-cols-2 gap-4 mb-10">
               {UPI_APPS.map(app => (
-                <button key={app.id} onClick={() => { onPay(pendingJob.id); setShowPayment(false); }} className="flex flex-col items-center justify-center gap-3 p-5 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-800 hover:border-primary/30 transition-all active:scale-95">
-                  <div className="size-14 rounded-2xl bg-white dark:bg-slate-800 p-2 shadow-sm flex items-center justify-center overflow-hidden">
-                    <img src={app.icon} alt={app.name} className="w-full h-full object-contain" />
+                <button 
+                  key={app.id} 
+                  onClick={() => handlePaymentClick(app.id)} 
+                  className="flex flex-col items-center justify-center gap-4 p-6 rounded-[2rem] border-2 border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-all active:scale-95 group overflow-hidden relative"
+                  style={{ backgroundColor: app.color }}
+                >
+                  <div className="size-16 rounded-2xl bg-white p-3 shadow-md flex items-center justify-center overflow-hidden transition-transform group-hover:scale-110">
+                    <img src={app.logo} alt={app.name} className="w-full h-full object-contain" />
                   </div>
-                  <span className="font-bold text-slate-700 dark:text-slate-300 text-xs">{app.name}</span>
+                  <span className="font-black text-slate-800 text-[10px] uppercase tracking-wider">{app.name}</span>
+                  <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span className="material-symbols-outlined text-sm" style={{ color: app.accent }}>open_in_new</span>
+                  </div>
                 </button>
               ))}
             </div>
-            <div className="flex items-center justify-between p-6 bg-slate-900 dark:bg-primary text-white rounded-[2rem] shadow-xl shadow-primary/20">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Amount Payable</p>
-                <p className="text-2xl font-black">₹{pendingJob.cost.toFixed(2)}</p>
+
+            <div className="p-6 bg-slate-900 dark:bg-slate-700 rounded-3xl flex items-center justify-between text-white border border-white/10">
+              <div className="flex items-center gap-3">
+                <div className="size-10 bg-white/10 rounded-full flex items-center justify-center">
+                  <span className="material-symbols-outlined text-primary">lock</span>
+                </div>
+                <div>
+                  <p className="text-xs font-bold leading-none mb-1">Secure Payment</p>
+                  <p className="text-[9px] font-medium opacity-60 uppercase tracking-widest">Linked to {shop?.upiId || 'Owner UPI'}</p>
+                </div>
               </div>
-              <span className="material-symbols-outlined text-4xl opacity-50">payments</span>
+              <span className="material-symbols-outlined opacity-30 text-4xl">verified_user</span>
             </div>
           </div>
         </div>

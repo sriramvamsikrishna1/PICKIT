@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useRef } from 'react';
 import { ShopConfig, PrintJob, JobStatus, Stats } from '../types';
 import { Logo } from './Logo';
@@ -16,6 +15,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
   const [copySuccess, setCopySuccess] = useState(false);
   const [isEditingRates, setIsEditingRates] = useState(false);
   const [rates, setRates] = useState(shop?.rates || { bw_single: 2, bw_double: 3, color_single: 5, color_double: 8 });
+  const [upiDetails, setUpiDetails] = useState({ upiId: shop?.upiId || '', upiPhone: shop?.upiPhone || '' });
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -36,9 +36,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
     }
   };
 
-  const saveRates = () => {
+  const saveSettings = () => {
     if (shop) {
-      const updatedShop = { ...shop, rates };
+      const updatedShop = { ...shop, rates, upiId: upiDetails.upiId, upiPhone: upiDetails.upiPhone };
       onShopSetup(updatedShop);
       setIsEditingRates(false);
     }
@@ -56,8 +56,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
           </div>
           <h2 className="font-black text-slate-900 dark:text-white text-sm">Shop Management</h2>
         </div>
-        <button onClick={() => setIsEditingRates(!isEditingRates)} className="h-10 px-4 rounded-xl bg-slate-100 dark:bg-slate-700 font-bold text-xs flex items-center gap-2">
-          <span className="material-symbols-outlined text-sm">payments</span> {isEditingRates ? "Close Pricing" : "Manage Pricing"}
+        <button onClick={() => setIsEditingRates(!isEditingRates)} className="h-10 px-4 rounded-xl bg-slate-100 dark:bg-slate-700 font-bold text-xs flex items-center gap-2 transition-all hover:bg-slate-200">
+          <span className="material-symbols-outlined text-sm">payments</span> {isEditingRates ? "Close Settings" : "Rates & Payments"}
         </button>
       </header>
 
@@ -66,27 +66,36 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
           
           <div className="lg:col-span-1 space-y-6">
             {isEditingRates ? (
-              <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 shadow-sm border border-slate-100 dark:border-slate-700 animate-in fade-in">
-                <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-6">💰 Print Rates (₹)</h3>
-                <div className="space-y-4 mb-6">
-                  <div>
-                    <label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">B/W Single Side</label>
-                    <input type="number" value={rates.bw_single} onChange={e => setRates({...rates, bw_single: parseFloat(e.target.value)})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold" />
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">B/W Double Side</label>
-                    <input type="number" value={rates.bw_double} onChange={e => setRates({...rates, bw_double: parseFloat(e.target.value)})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold" />
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Color Single Side</label>
-                    <input type="number" value={rates.color_single} onChange={e => setRates({...rates, color_single: parseFloat(e.target.value)})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold" />
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Color Double Side</label>
-                    <input type="number" value={rates.color_double} onChange={e => setRates({...rates, color_double: parseFloat(e.target.value)})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold" />
+              <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 shadow-sm border border-slate-100 dark:border-slate-700 animate-in fade-in space-y-8">
+                <div>
+                  <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-4">💰 Print Rates (₹)</h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400">B/W Single</label>
+                      <input type="number" value={rates.bw_single} onChange={e => setRates({...rates, bw_single: parseFloat(e.target.value)})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold text-sm" />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400">B/W Double</label>
+                      <input type="number" value={rates.bw_double} onChange={e => setRates({...rates, bw_double: parseFloat(e.target.value)})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold text-sm" />
+                    </div>
                   </div>
                 </div>
-                <button onClick={saveRates} className="w-full h-12 bg-primary text-white rounded-xl font-bold shadow-lg shadow-primary/20">Save Pricing</button>
+
+                <div>
+                  <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-4">🏦 Payment Info</h3>
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400">UPI ID</label>
+                      <input placeholder="shop@upi" value={upiDetails.upiId} onChange={e => setUpiDetails({...upiDetails, upiId: e.target.value})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold text-sm" />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400">UPI Mobile</label>
+                      <input maxLength={10} value={upiDetails.upiPhone} onChange={e => setUpiDetails({...upiDetails, upiPhone: e.target.value.replace(/\D/g, '')})} className="w-full h-11 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold text-sm" />
+                    </div>
+                  </div>
+                </div>
+
+                <button onClick={saveSettings} className="w-full h-12 bg-primary text-white rounded-xl font-bold shadow-lg shadow-primary/20 hover:scale-[1.02] transition-transform">Save Settings</button>
               </div>
             ) : (
               <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 shadow-sm border border-slate-100 dark:border-slate-700 text-center">
@@ -98,14 +107,22 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
                   <p className="text-xl font-black text-slate-900 dark:text-white">{shop?.name}</p>
                   <p className="text-xs text-slate-500 font-medium line-clamp-2 px-4">{shop?.address}</p>
                 </div>
-                <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 flex items-center justify-between border border-slate-100 dark:border-slate-800">
-                  <div className="text-left">
-                    <p className="text-[9px] font-black text-slate-400 uppercase">Shop ID</p>
-                    <p className="font-mono font-black text-primary text-sm tracking-tight">{shop?.id}</p>
+                <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 flex flex-col gap-2 border border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <div className="text-left">
+                      <p className="text-[9px] font-black text-slate-400 uppercase">Shop ID</p>
+                      <p className="font-mono font-black text-primary text-sm tracking-tight">{shop?.id}</p>
+                    </div>
+                    <button onClick={handleCopyId} className={`size-10 rounded-xl flex items-center justify-center transition-all ${copySuccess ? 'bg-emerald-500 text-white' : 'bg-white dark:bg-slate-800 text-slate-400 border border-slate-100 dark:border-slate-700'}`}>
+                      <span className="material-symbols-outlined text-sm">{copySuccess ? 'check' : 'content_copy'}</span>
+                    </button>
                   </div>
-                  <button onClick={handleCopyId} className={`size-10 rounded-xl flex items-center justify-center transition-all ${copySuccess ? 'bg-emerald-500 text-white' : 'bg-white dark:bg-slate-800 text-slate-400 border border-slate-100 dark:border-slate-700'}`}>
-                    <span className="material-symbols-outlined text-sm">{copySuccess ? 'check' : 'content_copy'}</span>
-                  </button>
+                  {shop?.upiId && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center gap-2">
+                       <span className="material-symbols-outlined text-xs text-emerald-500">verified</span>
+                       <span className="text-[9px] font-bold text-slate-500 truncate uppercase tracking-wider">{shop.upiId}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -116,7 +133,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
                 <span className="material-symbols-outlined opacity-60">bar_chart</span>
               </div>
               <p className="text-3xl font-black mb-1">₹{stats.revenueToday.toFixed(2)}</p>
-              <p className="text-[10px] font-bold opacity-60">Updated just now</p>
+              <p className="text-[10px] font-bold opacity-60">Real-time update</p>
             </div>
           </div>
 
@@ -141,7 +158,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
                         </div>
                         <div className="overflow-hidden">
                           <h4 className="font-black text-slate-900 dark:text-white leading-tight truncate">{job.fileName}</h4>
-                          <p className="text-xs text-slate-500 font-medium">{job.userName} • {job.pages} pgs x {job.copies} copies ({job.printSide})</p>
+                          <p className="text-xs text-slate-500 font-medium">{job.userName} • {job.pages} pgs x {job.copies} copies</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -154,7 +171,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
                         {job.status === JobStatus.READY && (
                           <button onClick={() => onUpdateJobStatus(job.id, JobStatus.COMPLETED)} className="h-11 px-6 bg-emerald-500 text-white rounded-xl font-bold text-xs active:scale-95 transition-all flex items-center gap-2">
                             <span className="material-symbols-outlined text-sm">check_circle</span>
-                            Mark Completed
+                            Collected
                           </button>
                         )}
                       </div>
@@ -171,7 +188,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
               </h3>
               {completedJobs.length === 0 ? (
                 <div className="p-8 text-center bg-slate-100/50 dark:bg-slate-800/30 rounded-3xl border border-slate-100 dark:border-slate-800">
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">No completed jobs yet</p>
+                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">No history yet</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -183,12 +200,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ shop, jobs, stat
                         </div>
                         <div className="overflow-hidden">
                           <h4 className="font-bold text-slate-700 dark:text-slate-200 text-xs truncate max-w-[150px]">{job.fileName}</h4>
-                          <p className="text-[10px] text-slate-400 font-medium">Customer: {job.userName} • {new Date(job.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
+                          <p className="text-[10px] text-slate-400 font-medium">Customer: {job.userName}</p>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
                         <p className="font-black text-slate-900 dark:text-white text-xs">₹{job.cost.toFixed(2)}</p>
-                        <p className="text-[9px] font-black text-emerald-500 uppercase">Paid & Delivered</p>
                       </div>
                     </div>
                   )).reverse()}
