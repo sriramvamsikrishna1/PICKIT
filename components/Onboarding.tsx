@@ -58,52 +58,56 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                          profile.phone && !phoneError;
 
   const handleGetCurrentLocation = () => {
+    // Non-blocking UI update
     setLocationStatus('fetching');
+    
     if (!navigator.geolocation) {
       alert("Geolocation is not supported by your browser.");
       setLocationStatus('error');
       return;
     }
 
+    // Set a strict 3s timeout for GPS hardware response
     navigator.geolocation.getCurrentPosition(
-      async (position) => {
+      (position) => {
         const { latitude, longitude } = position.coords;
+        // Proceed with verification in background
         setIsVerifying(true);
-        try {
-          const res = await verifyShopLocation(`${latitude}, ${longitude}`, latitude, longitude);
-          setIsVerifying(false);
-          const detectedAddress = res.placeName || res.feedback || `Verified Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
-          
-          setShop(prev => ({ 
-            ...prev, 
-            address: detectedAddress, 
-            lat: latitude,
-            lng: longitude,
-            mapsUri: res.mapsUri || undefined
-          }));
-          
-          setIsLocationAutofilled(true);
-          setLocationStatus('success');
-        } catch (err) {
-          console.error(err);
-          setIsVerifying(false);
-          setLocationStatus('error');
-          alert("Could not verify shop location via AI. Please try again.");
-        }
+        verifyShopLocation(`${latitude}, ${longitude}`, latitude, longitude)
+          .then(res => {
+            const detectedAddress = res.placeName || res.feedback || `Verified Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+            setShop(prev => ({ 
+              ...prev, 
+              address: detectedAddress, 
+              lat: latitude,
+              lng: longitude,
+              mapsUri: res.mapsUri || undefined
+            }));
+            setIsLocationAutofilled(true);
+            setLocationStatus('success');
+          })
+          .catch(err => {
+            console.error(err);
+            setLocationStatus('error');
+          })
+          .finally(() => {
+            setIsVerifying(false);
+          });
       },
       (error) => {
         setLocationStatus('error');
-        let errorMsg = "Location access is required for Shop Owners to verify their business address.";
-        if (error.code === error.PERMISSION_DENIED) {
-          errorMsg = "Location permission was denied. You must enable GPS to register as a Shop Owner.";
+        if (error.code === error.TIMEOUT) {
+          alert("Couldn’t fetch location quickly. Try again or enter manually.");
+        } else {
+          alert("Location access is required for Shop Owners.");
         }
-        alert(errorMsg);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 3000 }
     );
   };
 
   const handleNext = () => {
+    // Instant transitions - no await here
     if (step === 1) setStep(2);
     else if (step === 2) setStep(role === 'student' ? 3 : 4);
     else if (step === 3) {
@@ -117,35 +121,35 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
     }
   };
 
-  const inputClass = "w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:ring-4 focus:ring-primary/20 focus:border-primary focus:outline-none transition-all disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed";
-  const labelClass = "text-[10px] font-black uppercase text-slate-500 ml-1 mb-1 block";
+  const inputClass = "w-full h-14 px-6 bg-white dark:bg-slate-900 border-2 border-gray-400 dark:border-slate-700 rounded-2xl font-black text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-slate-500 focus:ring-4 focus:ring-primary/20 focus:border-primary focus:outline-none transition-all disabled:bg-gray-100 dark:disabled:bg-slate-800 disabled:text-gray-500 disabled:cursor-not-allowed shadow-sm";
+  const labelClass = "text-[10px] font-black uppercase text-gray-800 dark:text-slate-500 ml-1 mb-1 block tracking-wider";
 
   const isUpiValid = (shop.upiId && shop.upiId.includes('@')) || (shop.upiPhone && shop.upiPhone.length === 10);
 
   return (
-    <div className="flex-1 bg-slate-50 dark:bg-slate-900 flex flex-col items-center justify-center p-8 min-h-screen">
-      <div className="max-w-md w-full space-y-8 bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] shadow-2xl border border-slate-100 dark:border-slate-700 animate-in fade-in zoom-in duration-500">
+    <div className="flex-1 bg-gray-100 dark:bg-slate-900 flex flex-col items-center justify-center p-8 min-h-screen">
+      <div className="max-w-md w-full space-y-8 bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] shadow-2xl border-2 border-gray-200 dark:border-slate-700 animate-in fade-in zoom-in duration-300">
         <Logo size="md" className="mx-auto" />
         
         {step === 1 && (
           <div className="text-center space-y-6">
-            <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Select your role</h1>
+            <h1 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">Select your role</h1>
             <div className="grid grid-cols-2 gap-4">
-              <button onClick={() => setRole('student')} className={`p-6 rounded-3xl border-2 transition-all flex flex-col items-center gap-3 ${role === 'student' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 dark:border-slate-700 text-slate-400 bg-slate-50 dark:bg-slate-900'}`}>
+              <button onClick={() => setRole('student')} className={`p-6 rounded-3xl border-2 transition-all flex flex-col items-center gap-3 ${role === 'student' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-300 dark:border-slate-700 text-gray-700 dark:text-slate-500 bg-gray-50 dark:bg-slate-900 hover:border-gray-400'}`}>
                 <span className="material-symbols-outlined text-3xl font-bold">school</span>
-                <span className="font-bold">Student</span>
+                <span className="font-black">Student</span>
               </button>
-              <button onClick={() => setRole('owner')} className={`p-6 rounded-3xl border-2 transition-all flex flex-col items-center gap-3 ${role === 'owner' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 dark:border-slate-700 text-slate-400 bg-slate-50 dark:bg-slate-900'}`}>
+              <button onClick={() => setRole('owner')} className={`p-6 rounded-3xl border-2 transition-all flex flex-col items-center gap-3 ${role === 'owner' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-300 dark:border-slate-700 text-gray-700 dark:text-slate-500 bg-gray-50 dark:bg-slate-900 hover:border-gray-400'}`}>
                 <span className="material-symbols-outlined text-3xl font-bold">storefront</span>
-                <span className="font-bold">Owner</span>
+                <span className="font-black">Owner</span>
               </button>
             </div>
           </div>
         )}
 
         {step === 2 && (
-          <div className="space-y-5 animate-in slide-in-from-right duration-300">
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">Profile Details</h2>
+          <div className="space-y-5 animate-in slide-in-from-right duration-200">
+            <h2 className="text-2xl font-black text-gray-900 dark:text-white">Profile Details</h2>
             <div className="space-y-4">
               <div>
                 <label className={labelClass}>Full Name</label>
@@ -153,21 +157,14 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
               </div>
               <div>
                 <label className={labelClass}>Email Address</label>
-                <input type="email" placeholder="john@example.com" value={profile.email} onChange={e => setProfile({...profile, email: e.target.value})} className={`${inputClass} ${emailError ? 'border-red-400' : ''}`} />
+                <input type="email" placeholder="john@example.com" value={profile.email} onChange={e => setProfile({...profile, email: e.target.value})} className={`${inputClass} ${emailError ? 'border-red-600' : ''}`} />
                 {emailError && <p className="text-[11px] font-bold text-red-600 mt-1">{emailError}</p>}
               </div>
               <div>
                 <label className={labelClass}>Phone Number</label>
                 <div className="flex">
-                  <span className="h-14 flex items-center px-4 bg-slate-100 dark:bg-slate-700 rounded-l-2xl border-2 border-r-0 border-slate-200 dark:border-slate-600 font-black text-slate-500">+91</span>
-                  <input 
-                    type="tel" 
-                    maxLength={10}
-                    placeholder="10-digit mobile" 
-                    value={profile.phone} 
-                    onChange={e => setProfile({...profile, phone: e.target.value.replace(/\D/g, '')})} 
-                    className={`${inputClass} rounded-l-none ${phoneError ? 'border-red-400' : ''}`} 
-                  />
+                  <span className="h-14 flex items-center px-4 bg-gray-100 dark:bg-slate-700 rounded-l-2xl border-2 border-r-0 border-gray-400 dark:border-slate-600 font-black text-gray-800 dark:text-slate-400">+91</span>
+                  <input type="tel" maxLength={10} placeholder="10-digit mobile" value={profile.phone} onChange={e => setProfile({...profile, phone: e.target.value.replace(/\D/g, '')})} className={`${inputClass} rounded-l-none ${phoneError ? 'border-red-600' : ''}`} />
                 </div>
                 {phoneError && <p className="text-[11px] font-bold text-red-600 mt-1">{phoneError}</p>}
               </div>
@@ -176,12 +173,12 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
         )}
 
         {step === 3 && (
-          <div className="space-y-6 animate-in slide-in-from-right duration-300 text-center">
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">Alerts Consent</h2>
-            <div className="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-3xl border border-slate-100 dark:border-slate-800">
+          <div className="space-y-6 animate-in slide-in-from-right duration-200 text-center">
+            <h2 className="text-2xl font-black text-gray-900 dark:text-white">Alerts Consent</h2>
+            <div className="bg-gray-100 dark:bg-slate-900/50 p-6 rounded-3xl border-2 border-gray-200 dark:border-slate-800">
               <label className="flex items-start gap-4 cursor-pointer text-left">
-                <input type="checkbox" checked={profile.agreedToAlerts} onChange={e => setProfile({...profile, agreedToAlerts: e.target.checked})} className="mt-1 size-5 rounded border-slate-300 text-primary focus:ring-primary" />
-                <span className="text-sm text-slate-700 dark:text-slate-300 font-bold leading-relaxed">
+                <input type="checkbox" checked={profile.agreedToAlerts} onChange={e => setProfile({...profile, agreedToAlerts: e.target.checked})} className="mt-1 size-5 rounded border-gray-400 dark:border-slate-700 text-primary focus:ring-primary" />
+                <span className="text-sm text-gray-900 dark:text-slate-300 font-black leading-relaxed">
                   I agree to receive transactional SMS alerts for my print job status.
                 </span>
               </label>
@@ -190,8 +187,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
         )}
 
         {step === 4 && (
-          <div className="space-y-6 animate-in slide-in-from-right duration-300">
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">Shop Setup</h2>
+          <div className="space-y-6 animate-in slide-in-from-right duration-200">
+            <h2 className="text-2xl font-black text-gray-900 dark:text-white">Shop Setup</h2>
             <div className="space-y-4">
               <div>
                 <label className={labelClass}>Shop Name</label>
@@ -199,11 +196,28 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
               </div>
               <div>
                 <label className={labelClass}>Shop Address</label>
-                <input placeholder="Street, Area, Building..." className={inputClass} value={shop.address} readOnly={isLocationAutofilled} onChange={e => setShop({...shop, address: e.target.value})} />
-                {isLocationAutofilled && <p className="text-[9px] font-black text-emerald-600 mt-1 uppercase tracking-wider flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">verified</span> GPS Verified</p>}
+                <div className="relative">
+                  <input 
+                    placeholder={locationStatus === 'fetching' ? "Fetching location..." : "Street, Area, Building..."} 
+                    className={`${inputClass} ${locationStatus === 'fetching' ? 'animate-pulse' : ''}`} 
+                    value={shop.address} 
+                    readOnly={isLocationAutofilled || isVerifying} 
+                    onChange={e => setShop({...shop, address: e.target.value})} 
+                  />
+                  {(isVerifying || locationStatus === 'fetching') && (
+                    <div className="absolute right-4 top-1/2 -translate-y-1/2">
+                      <span className="material-symbols-outlined animate-spin text-primary">sync</span>
+                    </div>
+                  )}
+                </div>
+                {isLocationAutofilled && <p className="text-[9px] font-black text-emerald-700 mt-1 uppercase tracking-wider flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">verified</span> GPS Verified</p>}
               </div>
-              <button onClick={handleGetCurrentLocation} disabled={locationStatus === 'fetching' || isVerifying} className="w-full h-12 bg-primary text-white rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50">
-                <span className="material-symbols-outlined text-sm">my_location</span>
+              <button 
+                onClick={handleGetCurrentLocation} 
+                disabled={locationStatus === 'fetching' || isVerifying} 
+                className="w-full h-12 bg-primary text-white rounded-xl font-black flex items-center justify-center gap-2 transition-all disabled:opacity-50 shadow-md active:scale-95"
+              >
+                <span className={`material-symbols-outlined text-sm font-black ${locationStatus === 'fetching' ? 'animate-pulse' : ''}`}>my_location</span>
                 {locationStatus === 'fetching' || isVerifying ? "Verifying..." : "Use Current Location"}
               </button>
             </div>
@@ -211,25 +225,25 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
         )}
 
         {step === 5 && (
-          <div className="space-y-6 animate-in slide-in-from-right duration-300">
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">Pricing Model</h2>
+          <div className="space-y-6 animate-in slide-in-from-right duration-200">
+            <h2 className="text-2xl font-black text-gray-900 dark:text-white">Pricing Model</h2>
             <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-700">
+              <div className="p-4 bg-gray-50 dark:bg-slate-900 rounded-2xl border-2 border-gray-200 dark:border-slate-700 shadow-sm">
                 <label className={labelClass}>B/W Rate (₹)</label>
-                <input type="number" value={shop.rates?.bw_single} onChange={e => setShop({...shop, rates: {...shop.rates!, bw_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-slate-900 dark:text-white text-xl p-0 focus:ring-0" />
+                <input type="number" value={shop.rates?.bw_single} onChange={e => setShop({...shop, rates: {...shop.rates!, bw_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-gray-900 dark:text-white text-xl p-0 focus:ring-0" />
               </div>
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-700">
+              <div className="p-4 bg-gray-50 dark:bg-slate-900 rounded-2xl border-2 border-gray-200 dark:border-slate-700 shadow-sm">
                 <label className={labelClass}>Color Rate (₹)</label>
-                <input type="number" value={shop.rates?.color_single} onChange={e => setShop({...shop, rates: {...shop.rates!, color_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-slate-900 dark:text-white text-xl p-0 focus:ring-0" />
+                <input type="number" value={shop.rates?.color_single} onChange={e => setShop({...shop, rates: {...shop.rates!, color_single: parseFloat(e.target.value)}})} className="w-full bg-transparent border-none font-black text-gray-900 dark:text-white text-xl p-0 focus:ring-0" />
               </div>
             </div>
           </div>
         )}
 
         {step === 6 && (
-          <div className="space-y-6 animate-in slide-in-from-right duration-300">
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">Payment Setup</h2>
-            <p className="text-xs text-slate-500 font-medium leading-relaxed">Required to receive payments directly from students via UPI apps like GPay or PhonePe.</p>
+          <div className="space-y-6 animate-in slide-in-from-right duration-200">
+            <h2 className="text-2xl font-black text-gray-900 dark:text-white">Payment Setup</h2>
+            <p className="text-xs text-gray-800 dark:text-slate-500 font-bold leading-relaxed">Required to receive payments directly from students via UPI apps like GPay or PhonePe.</p>
             <div className="space-y-4">
               <div>
                 <label className={labelClass}>UPI ID (Recommended)</label>
@@ -237,21 +251,21 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
               </div>
               <div className="relative">
                 <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                  <div className="w-full border-t border-slate-200"></div>
+                  <div className="w-full border-t-2 border-gray-300 dark:border-slate-700"></div>
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white dark:bg-slate-800 px-2 text-slate-400 font-black">OR</span>
+                  <span className="bg-white dark:bg-slate-800 px-2 text-gray-600 font-black">OR</span>
                 </div>
               </div>
               <div>
                 <label className={labelClass}>UPI Linked Mobile</label>
                 <div className="flex">
-                  <span className="h-14 flex items-center px-4 bg-slate-100 dark:bg-slate-700 rounded-l-2xl border-2 border-r-0 border-slate-200 dark:border-slate-600 font-black text-slate-500">+91</span>
+                  <span className="h-14 flex items-center px-4 bg-gray-100 dark:bg-slate-700 rounded-l-2xl border-2 border-r-0 border-gray-400 dark:border-slate-600 font-black text-gray-800 dark:text-slate-400">+91</span>
                   <input maxLength={10} placeholder="10-digit number" value={shop.upiPhone} onChange={e => setShop({...shop, upiPhone: e.target.value.replace(/\D/g, '')})} className={`${inputClass} rounded-l-none`} />
                 </div>
               </div>
             </div>
-            {!isUpiValid && <p className="text-[10px] font-black text-red-500 uppercase">One payment method is mandatory</p>}
+            {!isUpiValid && <p className="text-[10px] font-black text-red-700 uppercase animate-pulse">One payment method is mandatory</p>}
           </div>
         )}
 
