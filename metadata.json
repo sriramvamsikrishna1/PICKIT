@@ -1,0 +1,9 @@
+{
+  "name": "PickIT - Smart Cloud Printing",
+  "description": "A professional P2P printing ecosystem with AI document analysis, real-time queue tracking, and automated shop onboarding.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}

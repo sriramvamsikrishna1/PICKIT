@@ -1,0 +1,380 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { PrintJob, ShopConfig, JobStatus, UserProfile } from '../types';
+import { analyzePrintQuality } from '../services/geminiService';
+import { CircularTimer } from './CircularTimer';
+import { Html5Qrcode } from 'html5-qrcode';
+import { Logo } from './Logo';
+
+interface StudentDashboardProps {
+  shop: ShopConfig | null;
+  jobs: PrintJob[];
+  onUpload: (job: PrintJob) => void;
+  onPay: (jobId: string) => void;
+  onConnectShop: (shop: ShopConfig | null) => void;
+}
+
+const UPI_APPS = [
+  { name: 'Google Pay', id: 'gpay', color: '#4285F4', icon: 'https://cdn-icons-png.flaticon.com/512/6124/6124995.png' },
+  { name: 'PhonePe', id: 'phonepe', color: '#6739B7', icon: 'https://uxwing.com/wp-content/themes/uxwing/download/brands-and-social-media/phonepe-logo-icon.png' },
+  { name: 'Paytm', id: 'paytm', color: '#00BAF2', icon: 'https://uxwing.com/wp-content/themes/uxwing/download/brands-and-social-media/paytm-icon.png' },
+  { name: 'BHIM UPI', id: 'bhim', color: '#FF9933', icon: 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/UPI-Logo-vector.svg/1200px-UPI-Logo-vector.svg.png' },
+];
+
+export const StudentDashboard: React.FC<StudentDashboardProps> = ({ shop, jobs, onUpload, onPay, onConnectShop }) => {
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadStep, setUploadStep] = useState<'none' | 'config'>('none');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [aiAnalysis, setAiAnalysis] = useState("");
+  const [showPayment, setShowPayment] = useState(false);
+  const [pendingJob, setPendingJob] = useState<PrintJob | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  
+  // Print Configuration State
+  const [copies, setCopies] = useState(1);
+  const [printSide, setPrintSide] = useState<'single' | 'double'>('single');
+  const [printType, setPrintType] = useState<'BW' | 'Color'>('BW');
+  const [pagesCount, setPagesCount] = useState(0);
+
+  // Scanning State
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanError, setScanError] = useState<'permission' | 'error' | 'insecure' | null>(null);
+  const [showManualEntry, setShowManualEntry] = useState(false);
+  const [manualShopId, setManualShopId] = useState('');
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('pickit_user');
+    if (saved) setUserProfile(JSON.parse(saved));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (isScanning && !scanError && !showManualEntry) {
+      const timer = setTimeout(async () => {
+        const element = document.getElementById("qr-reader");
+        if (element && active) {
+          try {
+            const html5QrCode = new Html5Qrcode("qr-reader");
+            scannerRef.current = html5QrCode;
+            await html5QrCode.start(
+              { facingMode: "environment" },
+              { fps: 10, qrbox: { width: 250, height: 250 } },
+              (decodedText) => {
+                stopScanner();
+                connectToShopById(decodedText);
+              },
+              () => {}
+            );
+          } catch (err: any) {
+            console.error("Scanner Error:", err);
+            setScanError(err?.name === "NotAllowedError" ? 'permission' : 'error');
+          }
+        }
+      }, 500);
+      return () => { active = false; clearTimeout(timer); };
+    }
+  }, [isScanning, scanError, showManualEntry]);
+
+  const connectToShopById = (id: string) => {
+    // Fix: corrected mock shop rates keys to match ShopConfig interface requirements
+    const mockedShop: ShopConfig = {
+      id: id,
+      name: "Campus Print Hub",
+      address: "Main Library, Level 1",
+      isOnline: true,
+      printers: 2,
+      ppm: 15,
+      maxCapacity: 500,
+      openingTime: "08:00 AM",
+      closingTime: "10:00 PM",
+      rates: { bw_single: 2, bw_double: 3, color_single: 5, color_double: 8 }
+    };
+    onConnectShop(mockedShop);
+    setIsScanning(false);
+    setScanError(null);
+  };
+
+  const startScanner = () => {
+    if (!window.isSecureContext) {
+      setScanError('insecure');
+      setIsScanning(true);
+      return;
+    }
+    setScanError(null);
+    setShowManualEntry(false);
+    setIsScanning(true);
+  };
+
+  const stopScanner = async () => {
+    if (scannerRef.current?.isScanning) {
+      await scannerRef.current.stop();
+    }
+    scannerRef.current = null;
+    setIsScanning(false);
+  };
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (manualShopId.trim()) connectToShopById(manualShopId.trim());
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setSelectedFile(file);
+      setIsUploading(true);
+      // Mock page count detection
+      setPagesCount(Math.ceil(Math.random() * 10) + 1);
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const analysis = await analyzePrintQuality(reader.result as string);
+        setAiAnalysis(analysis);
+        setIsUploading(false);
+        setUploadStep('config');
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const calculateCost = () => {
+    if (!shop) return 0;
+    const rateKey = `${printType.toLowerCase()}_${printSide}` as keyof typeof shop.rates;
+    const rate = shop.rates[rateKey] || 0;
+    return pagesCount * copies * rate;
+  };
+
+  const submitJob = () => {
+    if (!selectedFile || !shop || !userProfile) return;
+    const cost = calculateCost();
+    // Fix: Removed 'doubleSided' as it is not present in the PrintJob interface.
+    // The property 'printSide' already handles the single/double status.
+    const newJob: PrintJob = {
+      id: Math.random().toString(36).substr(2, 9),
+      fileName: selectedFile.name,
+      fileSize: `${(selectedFile.size / 1024).toFixed(1)} KB`,
+      userName: userProfile.name,
+      userPhone: userProfile.phone,
+      pages: pagesCount,
+      copies: copies,
+      type: printType as any,
+      printSide: printSide,
+      status: JobStatus.PENDING_PAYMENT,
+      progress: 0,
+      cost: cost,
+      timestamp: Date.now(),
+      shopId: shop.id
+    };
+    onUpload(newJob);
+    setPendingJob(newJob);
+    setShowPayment(true);
+    setUploadStep('none');
+  };
+
+  const activeJob = jobs.find(j => j.status !== JobStatus.COMPLETED);
+
+  return (
+    <div className="flex-1 flex flex-col bg-slate-50 dark:bg-slate-900 relative h-full">
+      <header className="p-6 bg-white dark:bg-slate-800 border-b dark:border-slate-700 shrink-0 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Logo size="sm" />
+          <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 mx-1"></div>
+          <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest truncate max-w-[100px]">
+            {userProfile?.name?.split(' ')[0] || 'Guest'}
+          </p>
+        </div>
+        {shop && (
+          <div className="px-3 py-1 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-100 dark:border-emerald-800 rounded-full flex items-center gap-2">
+            <span className="size-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+            <span className="text-[9px] font-black text-emerald-700 dark:text-emerald-400 uppercase truncate max-w-[70px]">{shop.name}</span>
+          </div>
+        )}
+      </header>
+
+      <main className="flex-1 overflow-y-auto p-6 space-y-6 pb-28">
+        {isScanning && (
+          <div className="fixed inset-0 z-[150] bg-slate-900 flex flex-col p-6 animate-in fade-in duration-300">
+            <div className="flex items-center justify-between mb-8">
+              <h2 className="text-white font-bold">Connect to Shop</h2>
+              <button onClick={stopScanner} className="size-10 rounded-full bg-white/10 flex items-center justify-center text-white">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <div className="flex-1 flex flex-col justify-center">
+              {scanError || showManualEntry ? (
+                <div className="space-y-6 text-center animate-in zoom-in duration-300">
+                  <div className="size-20 bg-white/10 rounded-full flex items-center justify-center text-white/50 mx-auto">
+                    <span className="material-symbols-outlined text-4xl">keyboard</span>
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-white text-lg font-bold">Enter Shop ID</h3>
+                    <p className="text-slate-400 text-sm px-8">Type the ID found on the shop counter.</p>
+                  </div>
+                  <form onSubmit={handleManualSubmit} className="space-y-4">
+                    <input autoFocus type="text" placeholder="e.g. PICKIT-A1B2" value={manualShopId} onChange={e => setManualShopId(e.target.value)} className="w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary" />
+                    <button type="submit" disabled={!manualShopId.trim()} className="w-full h-14 bg-primary text-white rounded-2xl font-bold active:scale-95 transition-all disabled:opacity-50">Connect Manually</button>
+                  </form>
+                </div>
+              ) : (
+                <div id="qr-reader" className="bg-black rounded-3xl overflow-hidden border-2 border-primary/30 aspect-square"></div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!shop && !isScanning && (
+          <div className="flex flex-col items-center justify-center py-20 text-center space-y-6 animate-in fade-in duration-500">
+            <div className="size-24 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-400">
+              <span className="material-symbols-outlined text-5xl">store_off</span>
+            </div>
+            <div className="space-y-2 px-6">
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">You’re not connected to any shop yet.</h2>
+              <p className="text-slate-500 dark:text-slate-400 font-medium">Scan a shop QR or enter a Shop ID to continue.</p>
+            </div>
+            <div className="w-full space-y-3 px-8">
+              <button onClick={startScanner} className="w-full h-14 bg-primary text-white rounded-2xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary/20 active:scale-95 transition-all">
+                <span className="material-symbols-outlined">photo_camera</span> Scan Shop QR
+              </button>
+              <button onClick={() => { setIsScanning(true); setShowManualEntry(true); }} className="w-full h-14 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-2xl font-bold border border-slate-200 dark:border-slate-700 active:scale-95 transition-all">
+                Enter Shop ID Manually
+              </button>
+            </div>
+          </div>
+        )}
+
+        {shop && !activeJob && uploadStep === 'none' && !isScanning && (
+          <div className="space-y-6 animate-in slide-in-from-bottom duration-500">
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-700">
+              <div className="flex items-center gap-4">
+                <div className="size-12 bg-primary/10 text-primary rounded-2xl flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined font-bold">location_on</span>
+                </div>
+                <div className="flex-1 overflow-hidden">
+                  <h3 className="font-bold text-slate-900 dark:text-white truncate">{shop.name}</h3>
+                  <p className="text-xs text-slate-500 truncate">{shop.address}</p>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col items-center justify-center py-10 text-center space-y-4">
+              <div className="size-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+                <span className="material-symbols-outlined text-3xl">upload_file</span>
+              </div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Upload document</h2>
+              <label className="w-full max-w-xs h-14 bg-primary text-white rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-primary/20 active:scale-95 transition-all">
+                <span className="material-symbols-outlined">add</span> Select File
+                <input type="file" className="hidden" onChange={handleFileSelect} accept="image/*,application/pdf" />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {uploadStep === 'config' && selectedFile && (
+          <div className="space-y-6 animate-in slide-in-from-bottom duration-300">
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700">
+               <div className="flex items-center gap-4 mb-6">
+                 <div className="size-12 bg-primary/10 text-primary rounded-xl flex items-center justify-center">
+                   <span className="material-symbols-outlined">description</span>
+                 </div>
+                 <div className="flex-1 overflow-hidden">
+                   <h3 className="font-bold text-slate-900 dark:text-white truncate">{selectedFile.name}</h3>
+                   <p className="text-[10px] font-black text-slate-400 uppercase">{pagesCount} Pages Detected</p>
+                 </div>
+               </div>
+
+               {/* Print Controls */}
+               <div className="space-y-6 mb-8">
+                 <div>
+                   <label className="text-[10px] font-black uppercase text-slate-500 mb-2 block">Number of Copies</label>
+                   <div className="flex items-center gap-4">
+                     <button onClick={() => setCopies(Math.max(1, copies - 1))} className="size-12 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-xl font-bold">-</button>
+                     <input type="number" value={copies} readOnly className="flex-1 h-12 bg-transparent border-2 border-slate-200 dark:border-slate-700 rounded-xl text-center font-bold text-lg" />
+                     <button onClick={() => setCopies(Math.min(50, copies + 1))} className="size-12 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-xl font-bold">+</button>
+                   </div>
+                 </div>
+
+                 <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 mb-2 block">Print Type</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button onClick={() => setPrintType('BW')} className={`h-12 rounded-xl font-bold border-2 transition-all ${printType === 'BW' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 text-slate-400'}`}>B/W</button>
+                      <button onClick={() => setPrintType('Color')} className={`h-12 rounded-xl font-bold border-2 transition-all ${printType === 'Color' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 text-slate-400'}`}>Color</button>
+                    </div>
+                 </div>
+
+                 <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 mb-2 block">Print Side</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button onClick={() => setPrintSide('single')} className={`h-12 rounded-xl font-bold border-2 transition-all ${printSide === 'single' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 text-slate-400'}`}>Single Side</button>
+                      <button onClick={() => setPrintSide('double')} className={`h-12 rounded-xl font-bold border-2 transition-all ${printSide === 'double' ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 text-slate-400'}`}>Double Side</button>
+                    </div>
+                 </div>
+               </div>
+
+               <div className="p-4 bg-primary/5 rounded-2xl border border-primary/10 flex gap-3 mb-6">
+                 <span className="material-symbols-outlined text-primary text-xl">auto_awesome</span>
+                 <p className="text-xs text-slate-600 dark:text-slate-300 italic">"{aiAnalysis}"</p>
+               </div>
+
+               <div className="flex items-center justify-between p-4 bg-slate-900 text-white rounded-2xl mb-6">
+                 <div>
+                   <p className="text-[9px] font-black uppercase opacity-60">Estimated Cost</p>
+                   <p className="text-xl font-black">₹{calculateCost().toFixed(2)}</p>
+                 </div>
+                 <div className="text-right">
+                   <p className="text-[9px] font-black uppercase opacity-60">ETA</p>
+                   <p className="text-xl font-black">~{(pagesCount * copies / (shop?.ppm || 10)).toFixed(0)}m</p>
+                 </div>
+               </div>
+
+               <button 
+                 onClick={submitJob} 
+                 disabled={!shop?.rates?.bw_single} 
+                 className="w-full h-14 bg-primary text-white rounded-2xl font-black shadow-lg shadow-primary/20 active:scale-95 transition-all disabled:opacity-50"
+               >
+                 {shop?.rates?.bw_single ? "Proceed to Pay" : "Shop pricing not set yet"}
+               </button>
+            </div>
+          </div>
+        )}
+
+        {activeJob && activeJob.status !== JobStatus.PENDING_PAYMENT && (
+          <div className="animate-in fade-in duration-700">
+            <CircularTimer minutes={activeJob.status === JobStatus.PRINTING ? 2 : 5} totalMinutes={10} />
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 text-center">
+              <p className="text-[10px] font-black text-primary uppercase tracking-[0.2em] mb-1">Queue Status</p>
+              <p className="font-bold text-slate-800 dark:text-white">
+                {activeJob.status === JobStatus.PRINTING ? 'Printing in Progress' : 'In Queue'}
+              </p>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {showPayment && pendingJob && (
+        <div className="fixed inset-0 z-[200] flex items-end justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => setShowPayment(false)}></div>
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-t-[2.5rem] p-8 pb-12 shadow-2xl animate-in slide-in-from-bottom duration-300">
+            <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-8"></div>
+            <h3 className="text-2xl font-black text-slate-900 dark:text-white mb-2">Choose a UPI app</h3>
+            <p className="text-slate-500 dark:text-slate-400 text-sm mb-8">You’ll be redirected to complete payment</p>
+            <div className="grid grid-cols-2 gap-4 mb-10">
+              {UPI_APPS.map(app => (
+                <button key={app.id} onClick={() => { onPay(pendingJob.id); setShowPayment(false); }} className="flex flex-col items-center justify-center gap-3 p-5 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-800 hover:border-primary/30 transition-all active:scale-95">
+                  <div className="size-14 rounded-2xl bg-white dark:bg-slate-800 p-2 shadow-sm flex items-center justify-center overflow-hidden">
+                    <img src={app.icon} alt={app.name} className="w-full h-full object-contain" />
+                  </div>
+                  <span className="font-bold text-slate-700 dark:text-slate-300 text-xs">{app.name}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between p-6 bg-slate-900 dark:bg-primary text-white rounded-[2rem] shadow-xl shadow-primary/20">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Amount Payable</p>
+                <p className="text-2xl font-black">₹{pendingJob.cost.toFixed(2)}</p>
+              </div>
+              <span className="material-symbols-outlined text-4xl opacity-50">payments</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
