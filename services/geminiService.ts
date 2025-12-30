@@ -1,3 +1,4 @@
+
 import { GoogleGenAI, Type } from "@google/genai";
 import { PrintJob } from "../types";
 
@@ -5,7 +6,8 @@ import { PrintJob } from "../types";
 const getAI = () => new GoogleGenAI({ apiKey: process.env.API_KEY || '' });
 
 /**
- * Analyzes document quality using Gemini 3 Flash for high-performance vision-to-text assessment.
+ * Analyzes document quality using Gemini 3 Pro for high-performance vision-to-text assessment.
+ * User specifically requested gemini-3-pro-preview for image understanding.
  */
 export const analyzePrintQuality = async (base64Image: string) => {
   const ai = getAI();
@@ -21,7 +23,7 @@ export const analyzePrintQuality = async (base64Image: string) => {
     const data = base64Image.split(',')[1] || base64Image;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
+      model: 'gemini-3-pro-preview',
       contents: {
         parts: [
           {

@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useRef } from 'react';
 import { PrintJob, ShopConfig, JobStatus, UserProfile } from '../types';
 import { analyzePrintQuality } from '../services/geminiService';
@@ -104,6 +105,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             );
           } catch (err: any) {
             console.error("Scanner Error:", err);
+            // MANDATORY: Handle camera hardware errors (NotFoundError, etc) by switching to manual entry
             if (err?.name === "NotFoundError" || err?.name === "NotReadableError" || err?.name === "OverconstrainedError") {
               setScanError('hardware');
               setShowManualEntry(true);
@@ -283,15 +285,24 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     <span className="material-symbols-outlined text-4xl">keyboard</span>
                   </div>
                   <div className="space-y-2">
+                    {/* USER-FRIENDLY MESSAGING AS PER SPEC */}
                     <h3 className="text-white text-lg font-bold">
-                      {scanError === 'hardware' ? 'Camera not available on this device.' : 'Enter Shop ID'}
+                      {(scanError === 'hardware' || scanError === 'error') ? 'Camera not available on this device.' : 'Enter Shop ID'}
                     </h3>
                     <p className="text-slate-400 text-sm">You can still continue without scanning.</p>
                   </div>
                   <form onSubmit={handleManualSubmit} className="space-y-4 w-full">
-                    <input autoFocus type="text" placeholder="e.g. PICKIT-A1B2" value={manualShopId} onChange={e => setManualShopId(e.target.value.toUpperCase())} className="w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-primary/20" />
+                    <input 
+                      autoFocus 
+                      type="text" 
+                      placeholder="e.g. PICKIT-A1B2" 
+                      value={manualShopId} 
+                      onChange={e => setManualShopId(e.target.value.toUpperCase())} 
+                      className="w-full h-14 px-6 bg-white border-2 border-slate-200 rounded-2xl font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-primary/20" 
+                    />
+                    {/* PRIMARY CTA AS PER SPEC */}
                     <button type="submit" disabled={!manualShopId.trim()} className="w-full h-14 bg-primary text-white rounded-2xl font-bold shadow-xl shadow-primary/20 active:scale-95 transition-all">
-                      Connect Manually
+                      [ Enter Shop ID Manually ]
                     </button>
                   </form>
                 </div>
